@@ -19,7 +19,8 @@ Needs [Zig](https://ziglang.org) 0.16 and a browser with WebGPU.
 zig build serve -Doptimize=ReleaseFast     # then open http://localhost:8080
 ```
 
-`-Dport=<number>` picks another port. `zig build -Doptimize=ReleaseFast` puts the site into `zig-out/web`, for any
+With [just](https://just.systems), `just play` does the same, and `just play 9000` uses another port, as does
+`-Dport=<number>`. `zig build -Doptimize=ReleaseFast` puts the site into `zig-out/web`, for any
 web server.
 
 | | Keyboard and mouse | Gamepad | Touch |
