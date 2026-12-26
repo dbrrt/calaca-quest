@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Calaca Quest</title>
+<meta name="description" content="A skeleton runs, jumps and fights through three Mexican cities to find their coins.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%80%3C/text%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; background: #1b0f1e; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; }
+  #message { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; padding: 2rem; color: #fff4dc; font: 600 1.25rem/1.5 system-ui, sans-serif; text-align: center; pointer-events: none; }
+  #message:empty { display: none; }
+</style>
+<canvas id="canvas" aria-label="Calaca Quest, a game"></canvas>
+<p id="message" role="status">Waking the dead&hellip;</p>
+<script type="module" src="game.js"></script>
+</html>

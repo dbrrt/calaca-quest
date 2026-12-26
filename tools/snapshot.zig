@@ -1,0 +1,141 @@
+//! Plays short scenes without a browser and draws them with the CPU renderer: zig build shots -- [name]
+
+const std = @import("std");
+const zenity = @import("zenity");
+const Game = @import("game");
+const Vec3 = zenity.Vec3;
+
+const width = 1280;
+const height = 720;
+
+const Shot = struct { name: []const u8, city: usize, play: *const fn (*Game) anyerror!void, camera: ?zenity.Camera = null };
+
+const shots = [_]Shot{
+    .{ .name = "title", .city = 0, .play = title },
+    .{ .name = "guanajuato", .city = 0, .play = run },
+    .{ .name = "guanajuato_above", .city = 0, .play = rest, .camera = .{ .position = .init(-38, 34, 58), .target = .init(4, 0, -6), .far = 700 } },
+    .{ .name = "house", .city = 0, .play = house0 },
+    .{ .name = "house1", .city = 0, .play = house1 },
+    .{ .name = "house2", .city = 1, .play = house2 },
+    .{ .name = "fight", .city = 0, .play = fight },
+    .{ .name = "bull", .city = 0, .play = bull },
+    .{ .name = "church", .city = 0, .play = church },
+    .{ .name = "oaxaca", .city = 1, .play = run },
+    .{ .name = "oaxaca_arch", .city = 1, .play = arch },
+    .{ .name = "mexico", .city = 2, .play = run },
+    .{ .name = "mexico_plaza", .city = 2, .play = arch },
+    .{ .name = "mexico_above", .city = 2, .play = rest, .camera = .{ .position = .init(20, 30, 70), .target = .init(0, 4, -20), .far = 700 } },
+};
+
+pub fn main(init: std.process.Init) !void {
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    try std.Io.Dir.cwd().createDirPath(init.io, "shots");
+    for (shots) |shot| {
+        if (args.len > 1) {
+            for (args[1..]) |a| {
+                if (std.mem.eql(u8, a, shot.name)) break;
+            } else continue;
+        }
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const g = try arena.allocator().create(Game);
+        try g.init(arena.allocator(), shot.city);
+        try shot.play(g);
+        if (shot.camera) |c| g.camera = c;
+        var scene = try g.draw(width, height, 1);
+        if (shot.camera != null) scene.overlay = &.{};
+        var picture: zenity.Framebuffer = try .init(arena.allocator(), width, height);
+        try zenity.renderOn(arena.allocator(), &picture, scene, std.Thread.getCpuCount() catch 1);
+        const path = try std.fmt.allocPrint(arena.allocator(), "shots/{s}.png", .{shot.name});
+        try zenity.png.save(arena.allocator(), init.io, .cwd(), path, picture);
+        var triangles: usize = 0;
+        for (scene.instances) |i| triangles += i.mesh.triangles.len;
+        std.debug.print("{s}: {d} instances, {d} triangles, {d} lights\n", .{ path, scene.instances.len, triangles, scene.point_lights.len });
+    }
+}
+
+fn go(g: *Game, frames: usize, c: Game.Controls) !void {
+    for (0..frames) |_| try g.update(Game.step, c, null);
+}
+
+fn put(g: *Game, feet: Vec3, yaw: f32) !void {
+    g.player.body.deinit(&g.world);
+    g.player.body = try .init(&g.world, .{ .feet = feet, .height = 1.7, .layers = 2, .touches = 1 });
+    g.player.before = feet;
+    g.player.facing = yaw;
+    g.yaw = yaw;
+    g.eye_target = feet.add(.init(0, 1.4, 0));
+}
+
+fn start(g: *Game) !void {
+    try g.update(Game.step, .{ .confirm = true }, null);
+}
+
+fn title(g: *Game) !void {
+    try go(g, 100, .{});
+}
+
+fn run(g: *Game) !void {
+    try start(g);
+    try go(g, 105, .{ .move = .{ 0, 1 }, .run = true });
+}
+
+fn rest(g: *Game) !void {
+    try start(g);
+    try go(g, 5, .{});
+}
+
+fn house(g: *Game, index: usize) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    const d = g.city.doors[index];
+    const inwards = d.hinge.q.rotate(.init(0, 0, -1));
+    try put(g, d.center.sub(inwards.scale(1.5)).sub(.init(0, 0.8, 0)), std.math.atan2(-inwards.x, -inwards.z));
+    try go(g, 80, .{ .move = .{ 0, 1 } });
+}
+fn house0(g: *Game) !void {
+    try house(g, 0);
+}
+fn house1(g: *Game) !void {
+    try house(g, 1);
+}
+fn house2(g: *Game) !void {
+    try house(g, 2);
+}
+
+fn fight(g: *Game) !void {
+    try start(g);
+    const f = &g.foes.items[0];
+    try put(g, f.position.add(.init(0.3, 0, 2)), 0);
+    try go(g, 1, .{ .attack = true });
+    try go(g, 14, .{});
+    g.yaw = 0.9;
+    try go(g, 1, .{});
+}
+
+fn bull(g: *Game) !void {
+    try start(g);
+    for (g.foes.items) |f| if (f.kind == .bull) {
+        try put(g, f.position.add(.init(0, 0, 7)), 0);
+        break;
+    };
+    try go(g, 75, .{});
+}
+
+fn church(g: *Game) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    // Five coins in a row lead to its altar.
+    for (g.city.coins, 0..) |c, i| if (i + 4 < g.city.coins.len and g.city.coins[i + 4].x == c.x and @abs(g.city.coins[i + 4].z - c.z + 8) < 0.01) {
+        try put(g, .init(c.x, 0.2, c.z + 3), 0);
+        return go(g, 20, .{ .move = .{ 0, 1 } });
+    };
+}
+
+fn arch(g: *Game) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    g.purse = g.theme().goal;
+    try put(g, g.city.arch.add(.init(2, 0.1, 8)), 0.2);
+    try go(g, 20, .{});
+}
