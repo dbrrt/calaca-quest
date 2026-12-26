@@ -55,7 +55,7 @@ pub const Pose = struct {
 
     pub fn mix(a: Pose, b: Pose, t: f32) Pose {
         var out: Pose = undefined;
-        inline for (std.meta.fields(Pose)) |f| @field(out, f.name) = std.math.lerp(@field(a, f.name), @field(b, f.name), t);
+        inline for (@typeInfo(Pose).@"struct".field_names) |name| @field(out, name) = std.math.lerp(@field(a, name), @field(b, name), t);
         return out;
     }
 };

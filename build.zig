@@ -16,7 +16,7 @@ pub fn build(b: *std.Build) void {
         .name = "calaca",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
-            .strip = optimize != .Debug,
+            .strip = optimize != .debug,
             .target = wasm_target,
             .optimize = optimize,
             .imports = &.{.{ .name = "zenity", .module = web_zenity.module("zenity") }},
@@ -64,7 +64,7 @@ pub fn build(b: *std.Build) void {
     });
     const run_snapshot = b.addRunArtifact(snapshot);
     run_snapshot.setCwd(b.path("."));
-    if (b.args) |args| run_snapshot.addArgs(args);
+    run_snapshot.addPassthruArgs();
     b.step("shots", "Draw scenes of the game into shots/, without a browser").dependOn(&run_snapshot.step);
 
     const test_step = b.step("test", "Run the tests");

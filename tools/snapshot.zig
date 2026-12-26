@@ -1,4 +1,5 @@
 //! Plays short scenes without a browser and draws them with the CPU renderer: zig build shots -- [name]
+//! Names include the stills, and dance, run, jump and strike, which write numbered frames.
 
 const std = @import("std");
 const zenity = @import("zenity");
@@ -13,6 +14,7 @@ const Shot = struct { name: []const u8, city: usize, play: *const fn (*Game) any
 const shots = [_]Shot{
     .{ .name = "title", .city = 0, .play = title },
     .{ .name = "guanajuato", .city = 0, .play = run },
+    .{ .name = "guanajuato_street", .city = 0, .play = street },
     .{ .name = "guanajuato_above", .city = 0, .play = rest, .camera = .{ .position = .init(-38, 34, 58), .target = .init(4, 0, -6), .far = 700 } },
     .{ .name = "house", .city = 0, .play = house0 },
     .{ .name = "house1", .city = 0, .play = house1 },
@@ -21,39 +23,90 @@ const shots = [_]Shot{
     .{ .name = "bull", .city = 0, .play = bull },
     .{ .name = "church", .city = 0, .play = church },
     .{ .name = "oaxaca", .city = 1, .play = run },
+    .{ .name = "oaxaca_street", .city = 1, .play = street },
     .{ .name = "oaxaca_arch", .city = 1, .play = arch },
     .{ .name = "mexico", .city = 2, .play = run },
+    .{ .name = "mexico_street", .city = 2, .play = street },
     .{ .name = "mexico_plaza", .city = 2, .play = arch },
     .{ .name = "mexico_above", .city = 2, .play = rest, .camera = .{ .position = .init(20, 30, 70), .target = .init(0, 4, -20), .far = 700 } },
     .{ .name = "won", .city = 2, .play = won },
     .{ .name = "bones", .city = 0, .play = bones },
 };
 
+const Clip = struct {
+    name: []const u8,
+    city: usize,
+    setup: *const fn (*Game) anyerror!void,
+    step: *const fn (*Game, usize) anyerror!void,
+    frames: usize,
+    skip: usize,
+    close: bool,
+};
+
+const clips = [_]Clip{
+    .{ .name = "dance", .city = 0, .setup = title, .step = danceStep, .frames = 24, .skip = 3, .close = false },
+    .{ .name = "run", .city = 0, .setup = street, .step = runStep, .frames = 16, .skip = 2, .close = true },
+    .{ .name = "jump", .city = 0, .setup = ready, .step = jumpStep, .frames = 18, .skip = 2, .close = true },
+    .{ .name = "strike", .city = 0, .setup = ready, .step = strikeStep, .frames = 16, .skip = 2, .close = true },
+};
+
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     try std.Io.Dir.cwd().createDirPath(init.io, "shots");
     for (shots) |shot| {
-        if (args.len > 1) {
-            for (args[1..]) |a| {
-                if (std.mem.eql(u8, a, shot.name)) break;
-            } else continue;
-        }
+        if (!wanted(args, shot.name)) continue;
         var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
         defer arena.deinit();
         const g = try arena.allocator().create(Game);
         try g.init(arena.allocator(), shot.city);
         try shot.play(g);
-        if (shot.camera) |c| g.camera = c;
-        var scene = try g.draw(width, height, 1);
-        if (shot.camera != null) scene.overlay = &.{};
-        var picture: zenity.Framebuffer = try .init(arena.allocator(), width, height);
-        try zenity.renderOn(arena.allocator(), &picture, scene, std.Thread.getCpuCount() catch 1);
-        const path = try std.fmt.allocPrint(arena.allocator(), "shots/{s}.png", .{shot.name});
-        try zenity.png.save(arena.allocator(), init.io, .cwd(), path, picture);
-        var triangles: usize = 0;
-        for (scene.instances) |i| triangles += i.mesh.triangles.len;
-        std.debug.print("{s}: {d} instances, {d} triangles, {d} lights\n", .{ path, scene.instances.len, triangles, scene.point_lights.len });
+        try save(init, arena.allocator(), g, shot.name, shot.camera, shot.camera != null);
     }
+    for (clips) |clip| {
+        if (!wanted(args, clip.name)) continue;
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const g = try arena.allocator().create(Game);
+        try g.init(arena.allocator(), clip.city);
+        try clip.setup(g);
+        var tick: usize = 0;
+        for (0..clip.frames) |frame| {
+            for (0..clip.skip) |_| {
+                try clip.step(g, tick);
+                tick += 1;
+            }
+            const camera = if (clip.close) closeCamera(g) else null;
+            const path = try std.fmt.allocPrint(arena.allocator(), "{s}_{d:0>2}", .{ clip.name, frame });
+            try save(init, arena.allocator(), g, path, camera, true);
+        }
+    }
+}
+
+fn wanted(args: []const []const u8, name: []const u8) bool {
+    if (args.len <= 1) return true;
+    for (args[1..]) |a| if (std.mem.eql(u8, a, name)) return true;
+    return false;
+}
+
+fn save(init: std.process.Init, arena: std.mem.Allocator, g: *Game, name: []const u8, camera: ?zenity.Camera, hide_overlay: bool) !void {
+    if (camera) |c| g.camera = c;
+    var scene = try g.draw(width, height, 1);
+    if (hide_overlay) scene.overlay = &.{};
+    var picture: zenity.Framebuffer = try .init(arena, width, height);
+    try zenity.renderOn(arena, &picture, scene, std.Thread.getCpuCount() catch 1);
+    const path = try std.fmt.allocPrint(arena, "shots/{s}.png", .{name});
+    try zenity.png.save(arena, init.io, .cwd(), path, picture);
+    var triangles: usize = 0;
+    for (scene.instances) |i| triangles += i.mesh.triangles.len;
+    std.debug.print("{s}: {d} instances, {d} triangles, {d} lights\n", .{ path, scene.instances.len, triangles, scene.point_lights.len });
+}
+
+fn closeCamera(g: *Game) zenity.Camera {
+    const feet = g.player.body.feet();
+    const yaw = g.player.facing + 0.7;
+    const side: Vec3 = .init(-@sin(yaw), 0, -@cos(yaw));
+    const target = feet.add(.init(0, 1.15, 0));
+    return .{ .position = target.add(side.scale(3.1)).add(.init(0, 0.25, 0)), .target = target, .fov_y = 0.72, .far = 700 };
 }
 
 fn go(g: *Game, frames: usize, c: Game.Controls) !void {
@@ -80,6 +133,35 @@ fn title(g: *Game) !void {
 fn run(g: *Game) !void {
     try start(g);
     try go(g, 105, .{ .move = .{ 0, 1 }, .run = true });
+}
+
+/// After the city name and the hint have gone, so the street is in view.
+fn street(g: *Game) !void {
+    try start(g);
+    try go(g, 800, .{});
+    try go(g, 70, .{ .move = .{ 0, 1 }, .run = true });
+}
+
+fn ready(g: *Game) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    try go(g, 20, .{});
+}
+
+fn danceStep(g: *Game, _: usize) !void {
+    try g.update(Game.step, .{}, null);
+}
+
+fn runStep(g: *Game, _: usize) !void {
+    try g.update(Game.step, .{ .move = .{ 0, 1 }, .run = true }, null);
+}
+
+fn jumpStep(g: *Game, tick: usize) !void {
+    try g.update(Game.step, .{ .jump = tick == 0, .jump_held = tick < 10 }, null);
+}
+
+fn strikeStep(g: *Game, tick: usize) !void {
+    try g.update(Game.step, .{ .attack = tick == 0 }, null);
 }
 
 fn rest(g: *Game) !void {
