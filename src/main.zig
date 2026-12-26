@@ -10,16 +10,32 @@ const Renderer = zenity.web.Renderer;
 
 comptime {
     zenity.web.exportApp(App);
+    @export(&visit, .{ .name = "calaca_visit" });
+}
+
+var running: ?*App = null;
+
+/// For testing, from the browser's console: calaca.exports.calaca_visit(1, true) goes to the second city, and
+/// opens its arch at once.
+fn visit(index: usize, open: bool) callconv(.c) void {
+    const app = running orelse return;
+    if (index >= Game.cities.all.len) return;
+    app.game.wanted = index;
+    app.game.phase = .playing;
+    app.open_arch = open;
 }
 
 const App = struct {
     game: Game,
     last_time: f64,
     captured: bool,
+    open_arch: bool,
 
     pub fn init(app: *App, gpa: std.mem.Allocator, renderer: *Renderer) !void {
         app.last_time = 0;
         app.captured = false;
+        app.open_arch = false;
+        running = app;
         const g = &app.game;
         try g.init(gpa, 0);
         var meshes: std.ArrayList(*const zenity.Mesh) = .empty;
@@ -47,6 +63,8 @@ const App = struct {
             try renderer.removeEnvironment(&g.city.sky);
             try g.enter(index);
             try addCity(g, renderer);
+            if (app.open_arch) g.purse = g.theme().goal;
+            app.open_arch = false;
         }
         try renderer.render(try g.draw(f.width, f.height, f.scale), f);
     }

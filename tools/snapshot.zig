@@ -25,6 +25,8 @@ const shots = [_]Shot{
     .{ .name = "mexico", .city = 2, .play = run },
     .{ .name = "mexico_plaza", .city = 2, .play = arch },
     .{ .name = "mexico_above", .city = 2, .play = rest, .camera = .{ .position = .init(20, 30, 70), .target = .init(0, 4, -20), .far = 700 } },
+    .{ .name = "won", .city = 2, .play = won },
+    .{ .name = "bones", .city = 0, .play = bones },
 };
 
 pub fn main(init: std.process.Init) !void {
@@ -138,4 +140,20 @@ fn arch(g: *Game) !void {
     g.purse = g.theme().goal;
     try put(g, g.city.arch.add(.init(2, 0.1, 8)), 0.2);
     try go(g, 20, .{});
+}
+
+/// Goes through the last arch, to the end of the game.
+fn won(g: *Game) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    g.purse = g.theme().goal;
+    try put(g, g.city.arch.add(.init(0, 0.1, 0)), 0);
+    try go(g, 260, .{});
+}
+
+fn bones(g: *Game) !void {
+    try start(g);
+    g.player.health = 0;
+    g.player.dead = 0;
+    try go(g, 26, .{});
 }

@@ -141,6 +141,8 @@ purse: u32 = 0,
 total_coins: u32 = 0,
 foes_beaten: u32 = 0,
 arch_open: bool = false,
+/// Seconds since then.
+arch_age: f32 = 0,
 /// Seconds of play, since the city was entered, and since the last change of `phase`.
 clock: f64 = 0,
 city_time: f32 = 0,
@@ -324,7 +326,8 @@ pub fn update(g: *Game, passed: f32, c: Controls, mixer: ?*zenity.Mixer) !void {
             if (c.attack) p.strike_wanted = 0.18;
         },
     }
-    if (g.phase == .paused) return;
+    // Nothing goes on in a city that is about to go.
+    if (g.phase == .paused or g.wanted != null) return;
     if (g.phase == .playing) g.clock += seconds;
     g.coin_flash = @max(0, g.coin_flash - 4 * seconds);
     g.hurt_flash = @max(0, g.hurt_flash - 2 * seconds);
@@ -345,7 +348,6 @@ fn tick(g: *Game, c: Controls) !void {
     try g.moveFoes();
     try g.moveTunas();
     g.moveBits();
-    try g.world.step(step);
     if (g.phase != .playing) return;
     try g.collect();
     const feet = g.player.body.feet();
@@ -355,14 +357,26 @@ fn tick(g: *Game, c: Controls) !void {
         if (near and d.open == 0) g.play(.door, 0.35, d.center);
         d.open = std.math.clamp(d.open + (if (near) @as(f32, 3.5) else -2.5) * step, 0, 1);
     }
+    if (g.arch_open) g.arch_age += step;
     if (!g.arch_open and g.purse >= g.theme().goal) {
         g.arch_open = true;
+        g.arch_age = 0;
         g.play(.open, 1, null);
     }
     if (g.arch_open and g.player.dead == null and feet.distance(g.city.arch) < 1.2) {
         g.play(.open, 0.8, null);
         g.setPhase(.leaving);
     }
+}
+
+/// Only walls and floors stop anyone here, and those never move. So there is no need for `World.step`, and the
+/// tree that finds them stays right when somebody walks. Making it again each time took most of a frame.
+fn walkBody(g: *Game, body: *physics.Character, velocity: Vec3) !void {
+    try body.update(&g.world, velocity, step);
+    const b = g.world.get(body.body).?;
+    b.position = body.position;
+    b.velocity = .zero;
+    g.world.is_current = true;
 }
 
 fn movePlayer(g: *Game, c: Controls) !void {
@@ -425,7 +439,7 @@ fn movePlayer(g: *Game, c: Controls) !void {
     }
 
     const fell = p.body.rise;
-    try p.body.update(&g.world, p.velocity, step);
+    try g.walkBody(&p.body, p.velocity);
     const feet = p.body.feet();
     const speed = Vec3.init(feet.x - p.before.x, 0, feet.z - p.before.z).length() / step;
     // Walls take away the speed into them.
@@ -655,7 +669,7 @@ fn moveFoes(g: *Game) !void {
                 f.push = f.push.scale(0.9);
                 const body = &f.body.?;
                 if (f.state != .windup and f.state != .charge and walk.length() > 0.2) f.facing = turnTowards(f.facing, headingOf(walk), 0.12);
-                try body.update(&g.world, walk.add(f.push), step);
+                try g.walkBody(body, walk.add(f.push));
                 f.position = body.feet();
                 const moved = f.position.sub(f.before).length();
                 f.phase += moved * (if (bull) @as(f32, 2.4) else 5);
@@ -845,7 +859,7 @@ pub fn draw(g: *Game, width: u32, height: u32, scale: f32) !zenity.Scene {
     const centre = g.eye_target;
     return .{
         .camera = g.camera,
-        .light = .{ .direction = t.to_sun.negate(), .color = t.sun, .shadow = .{ .center = .init(centre.x, 0, centre.z), .size = 150, .cascades = 3 } },
+        .light = .{ .direction = t.to_sun.negate(), .color = t.sun, .shadow = .{ .center = .init(centre.x, 0, centre.z), .size = 130, .cascades = 2 } },
         .shadow_map_size = 2048,
         .point_lights = g.lights.items,
         .ambient = t.ambient,
@@ -962,9 +976,10 @@ fn drawGarlands(g: *Game) !void {
 }
 
 fn drawArch(g: *Game) !void {
-    if (!g.arch_open) return;
+    // At the end it would hide the dancer.
+    if (!g.arch_open or g.phase == .won) return;
     const at = g.city.arch;
-    const grow = std.math.clamp(g.time - 0, 0, 1);
+    const grow = @sqrt(@min(1, g.arch_age));
     for (0..4) |i| {
         const n: f32 = @floatFromInt(i);
         const r = (1.45 - 0.3 * n) * grow;
@@ -1119,10 +1134,13 @@ test "a guitar breaks piñatas, coins open the arch, and the arch leads on" {
     for (0..10) |_| try g.update(step, .{}, null);
     try testing.expect(g.arch_open);
     g.player.body.position = g.city.arch.add(.init(0, 0.9, 0));
-    for (0..90) |_| try g.update(step, .{}, null);
+    for (0..150) |_| try g.update(step, .{}, null);
     try testing.expectEqual(1, g.wanted);
     try g.enter(g.wanted.?);
     try testing.expectEqualStrings("Oaxaca", g.theme().name);
+    // And stays there.
+    for (0..120) |_| try g.update(step, .{}, null);
+    try testing.expect(g.phase == .playing and g.wanted == null and g.purse == 0);
 }
 
 test "bones fall apart after five hits, and come together again" {
