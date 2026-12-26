@@ -10,13 +10,13 @@ pub fn main(init: std.process.Init) !void {
     var failed: usize = 0;
     for (builtin.test_functions, 0..) |t, i| {
         if (i % parts != part) continue;
-        std.testing.allocator_instance = .{};
+        std.testing.allocator_instance = .init(std.heap.page_allocator, .{});
         if (t.func()) |_| {} else |err| {
             failed += 1;
             std.debug.print("FAIL {s}: {t}\n", .{ t.name, err });
             if (@errorReturnTrace()) |trace| std.debug.dumpErrorReturnTrace(trace);
         }
-        if (std.testing.allocator_instance.deinit() == .leak) {
+        if (std.testing.allocator_instance.deinit() != 0) {
             failed += 1;
             std.debug.print("FAIL {s}: leaks memory\n", .{t.name});
         }

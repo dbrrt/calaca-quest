@@ -4,6 +4,8 @@ A skeleton in a charro hat runs, jumps and fights through three Mexican cities t
 the browser with WebGPU, and is written in Zig with [zenity](https://github.com/dbrrt/zenity) as its 3D engine.
 Every model, texture and sound is made in code; the only asset is a font.
 
+**[Play in the browser](https://dbrrt.github.io/calaca-quest/)**
+
 ![The title screen: a skeleton in a charro hat waves in a Guanajuato street](docs/images/title.jpg)
 
 - **Guanajuato** in the late afternoon, **Oaxaca** on the night of the dead, and **Ciudad de México** at sunset
@@ -42,7 +44,7 @@ The hero is a handful of stiff bones. A few angles make the dance, the run, the 
 
 ## Play
 
-Needs [Zig](https://ziglang.org) 0.17 and a browser with WebGPU.
+Needs [Zig](https://ziglang.org) 0.17.1 and a browser with WebGPU.
 
 ```sh
 zig build serve -Doptimize=ReleaseFast     # then open http://localhost:8080

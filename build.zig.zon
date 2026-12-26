@@ -2,10 +2,11 @@
     .name = .calaca_quest,
     .version = "0.1.0",
     .fingerprint = 0x3ec815571c648a79,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zenity = .{
-            .path = "../zenity",
+            .url = "git+https://github.com/dbrrt/zenity#89308ef3649f80b711384d42f9906cee02189ceb",
+            .hash = "zenity-0.1.0-4vbk9lzRFQDf2RbZ__yAX6eHGRHHI86Q5BfkOc6Tg_LW",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "web", "assets", "tools", "docs", "README.md" },
