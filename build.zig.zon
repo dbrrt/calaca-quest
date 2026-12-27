@@ -9,5 +9,5 @@
             .hash = "zenity-0.1.0-4vbk9lzRFQDf2RbZ__yAX6eHGRHHI86Q5BfkOc6Tg_LW",
         },
     },
-    .paths = .{ "build.zig", "build.zig.zon", "src", "web", "assets", "tools", "docs", "README.md" },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "web", "assets", "tools", "docs", "README.md", "LICENSE" },
 }

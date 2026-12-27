@@ -19,7 +19,27 @@ const bone = hex(0xf4ead2);
 const dark = hex(0x120c10);
 const gold = hex(0xe0a526);
 
-pub const Part = enum { skull, jaw, eyes, hat, chest, pelvis, upper_arm, forearm, hand, thigh, shin, foot, guitar };
+pub const Part = enum { skull, jaw, eyes, hat, chest, pelvis, upper_arm, forearm, hand, thigh, shin, foot, guitar, catrina_hat, dress, poncho, ranchero_hat, bow };
+
+/// Who the player, or a townsfolk, is dressed as.
+pub const Kind = enum { charro, catrina, ranchero, nina };
+
+pub const Look = struct {
+    name: []const u8,
+    blurb: []const u8,
+    walk: f32,
+    run: f32,
+    tint: Vec3,
+};
+
+pub fn look(kind: Kind) Look {
+    return switch (kind) {
+        .charro => .{ .name = "Charro", .blurb = "Gold-trimmed hat, guitar on the back", .walk = 4.6, .run = 7.6, .tint = .one },
+        .catrina => .{ .name = "Catrina", .blurb = "Flower hat and a long dress", .walk = 5.0, .run = 8.0, .tint = .init(1.02, 0.96, 1.04) },
+        .ranchero => .{ .name = "Ranchero", .blurb = "Poncho and a smaller hat", .walk = 4.4, .run = 7.3, .tint = .init(1.04, 0.98, 0.92) },
+        .nina => .{ .name = "Nina", .blurb = "A bow, and quick feet", .walk = 5.2, .run = 8.2, .tint = .init(1.05, 1.0, 0.98) },
+    };
+}
 pub const Meshes = std.EnumArray(Part, Mesh);
 
 const upper_arm = 0.27;
@@ -222,7 +242,20 @@ pub fn build(gpa: Allocator) !Meshes {
     out.set(.shin, try limb(gpa, shin, 0.036, true));
     out.set(.foot, try footMesh(gpa));
     out.set(.guitar, try guitar(gpa));
+    out.set(.catrina_hat, try catrinaHat(gpa));
+    out.set(.dress, try dress(gpa));
+    out.set(.poncho, try poncho(gpa));
+    out.set(.ranchero_hat, try rancheroHat(gpa));
+    out.set(.bow, try bow(gpa));
+    for (std.enums.values(Part)) |part| tileUv(out.getPtr(part), if (part == .skull or part == .jaw) 3.2 else 5.5);
     return out;
+}
+
+/// Gives every part a texture that follows its shape, including the skull, which has no UVs of its own.
+fn tileUv(mesh: *Mesh, scale: f32) void {
+    for (@constCast(mesh.vertices)) |*v| {
+        v.uv = .{ v.position.x * scale + v.position.z * scale * 0.35 + 0.5, v.position.y * scale + 0.5 };
+    }
 }
 
 /// Hangs down from the origin. Lower limbs have two bones side by side.
@@ -230,7 +263,7 @@ fn limb(gpa: Allocator, length: f32, r: f32, double: bool) !Mesh {
     var b: Builder = .{ .gpa = gpa };
     const thin = r * 0.55;
     const profile = [_][2]f32{ .{ 0, r }, .{ r * 0.9, r * 0.6 }, .{ r, 0 }, .{ r * 0.8, -r * 0.9 }, .{ thin, -r * 2.2 }, .{ thin * 0.9, -length / 2 }, .{ thin, -length + r * 2.2 }, .{ r * 0.8, -length + r * 0.9 }, .{ r, -length }, .{ r * 0.8, -length - r * 0.6 }, .{ 0, -length - r * 0.9 } };
-    const shaft = try shapes.lathe(gpa, &profile, .{ .segments = 10, .smooth = 1.6 });
+    const shaft = try shapes.lathe(gpa, &profile, .{ .segments = 16, .smooth = 1.6 });
     defer shaft.deinit(gpa);
     if (double) {
         try b.add(.{}, shaft, .init(-r * 0.55, 0, 0), .init(0.85, 1, 0.85), bone);
@@ -469,5 +502,58 @@ fn guitar(gpa: Allocator) !Mesh {
         const a = std.math.tau * @as(f32, @floatFromInt(i)) / 5;
         try ball(&b, .{}, .init(p[0] + 0.015 * @cos(a), p[1] + 0.015 * @sin(a), -0.0435), .init(0.0095, 0.0095, 0.002), if (k % 2 == 0) hex(0xe0218a) else hex(0xf5ead0));
     };
+    return b.finish();
+}
+
+fn catrinaHat(gpa: Allocator) !Mesh {
+    var b: Builder = .{ .gpa = gpa };
+    const felt = hex(0x3a1848);
+    const brim = [_][2]f32{ .{ 0, 0.08 }, .{ 0.12, 0.07 }, .{ 0.28, 0.02 }, .{ 0.52, 0.06 }, .{ 0.54, 0.02 }, .{ 0.28, -0.02 }, .{ 0.12, 0.02 }, .{ 0, 0.02 } };
+    try b.take(.{}, try shapes.lathe(gpa, &brim, .{ .segments = 28, .smooth = 1 }), .zero, .one, felt);
+    try b.take(.{}, try shapes.cylinder(gpa, .{ .top_radius = 0.13, .bottom_radius = 0.15, .height = 0.16, .segments = 16 }), .init(0, 0.1, 0), .one, felt);
+    for (0..12) |i| {
+        const a = std.math.tau * @as(f32, @floatFromInt(i)) / 12;
+        const color = if (i % 3 == 0) hex(0xe0218a) else if (i % 3 == 1) hex(0xff8a00) else hex(0xf5c518);
+        try ball(&b, .{}, .init(0.2 * @cos(a), 0.08, 0.2 * @sin(a)), .splat(0.045), color);
+    }
+    try ball(&b, .{}, .init(0, 0.2, -0.08), .splat(0.05), hex(0xe0218a));
+    return b.finish();
+}
+
+fn dress(gpa: Allocator) !Mesh {
+    var b: Builder = .{ .gpa = gpa };
+    const cloth = hex(0xc2247a);
+    const skirt = [_][2]f32{ .{ 0.12, 0.08 }, .{ 0.16, 0.02 }, .{ 0.28, -0.28 }, .{ 0.34, -0.52 }, .{ 0.32, -0.54 }, .{ 0.14, -0.08 }, .{ 0, -0.08 } };
+    try b.take(.{}, try shapes.lathe(gpa, &skirt, .{ .segments = 20, .smooth = 1 }), .zero, .one, cloth);
+    try b.take(.{}, try shapes.torus(gpa, .{ .radius = 0.13, .tube_radius = 0.02, .segments = 16, .tube_segments = 6 }), .init(0, 0.06, 0), .one, gold);
+    return b.finish();
+}
+
+fn poncho(gpa: Allocator) !Mesh {
+    var b: Builder = .{ .gpa = gpa };
+    const cloth = hex(0xc45c2a);
+    try b.box(.{}, .init(0, 0.18, 0), .init(0.28, 0.22, 0.16), cloth);
+    try b.box(.{}, .init(0, 0.02, 0), .init(0.3, 0.04, 0.17), hex(0xf0cf65));
+    try b.box(.{}, .init(0, 0.34, -0.02), .init(0.1, 0.06, 0.08), cloth);
+    return b.finish();
+}
+
+fn rancheroHat(gpa: Allocator) !Mesh {
+    var b: Builder = .{ .gpa = gpa };
+    const felt = hex(0x5a3a22);
+    const crown = [_][2]f32{ .{ 0, 0.2 }, .{ 0.08, 0.18 }, .{ 0.12, 0.04 }, .{ 0.28, -0.01 }, .{ 0.3, 0.03 }, .{ 0.12, -0.03 }, .{ 0, -0.03 } };
+    try b.take(.{}, try shapes.lathe(gpa, &crown, .{ .segments = 24, .smooth = 1 }), .zero, .one, felt);
+    try b.take(.{}, try shapes.torus(gpa, .{ .radius = 0.125, .tube_radius = 0.014, .segments = 20, .tube_segments = 6 }), .init(0, 0.04, 0), .one, hex(0xc9a227));
+    return b.finish();
+}
+
+fn bow(gpa: Allocator) !Mesh {
+    var b: Builder = .{ .gpa = gpa };
+    const pink = hex(0xf0288f);
+    try ball(&b, .{}, .init(-0.07, 0.28, 0.02), .init(0.07, 0.045, 0.03), pink);
+    try ball(&b, .{}, .init(0.07, 0.28, 0.02), .init(0.07, 0.045, 0.03), pink);
+    try ball(&b, .{}, .init(0, 0.28, 0.02), .splat(0.028), gold);
+    try b.box(.{}, .init(-0.03, 0.18, 0.03), .init(0.018, 0.08, 0.01), pink);
+    try b.box(.{}, .init(0.03, 0.18, 0.03), .init(0.018, 0.08, 0.01), pink);
     return b.finish();
 }

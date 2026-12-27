@@ -1,6 +1,6 @@
 # Calaca Quest
 
-A skeleton in a charro hat runs, jumps and fights through three Mexican cities to find their coins. It runs in
+A Mexican street game in the spirit of an open city: a skeleton runs, jumps and fights through five cities to finish each mission and find the coins. It runs in
 the browser with WebGPU, and is written in Zig with [zenity](https://github.com/dbrrt/zenity) as its 3D engine.
 Every model, texture and sound is made in code; the only asset is a font.
 
@@ -8,21 +8,24 @@ Every model, texture and sound is made in code; the only asset is a font.
 
 ![The title screen: a skeleton in a charro hat waves in a Guanajuato street](docs/images/title.jpg)
 
-- **Guanajuato** in the late afternoon, **Oaxaca** on the night of the dead, and **Ciudad de México** at sunset
+- **Guanajuato**, **Oaxaca**, **Ciudad de México**, **Puebla** and **Taxco**, each a level with its own mission
+- Four skeletons to choose from: Charro, Catrina, Ranchero and Nina, and townsfolk in the streets
 - Houses, cantinas and a church to enter, and stairs up to roofs
 - Piñatas that charge, cacti that throw prickly pears, and a bull that guards each arch
 
-Find enough coins to open the arch of marigolds that leads to the next city. Lanterns and flowers mark the houses
-that are open. Bread of the dead heals.
+Each city asks for the mayor's precious shovel, coins and the bull; later cities also ask for a visit to the church.
+Tab opens a map of the streets and the coins still out there. Finish the mission to open
+the arch of marigolds that leads to the next city. Lanterns and flowers mark the houses that are open. Bread of
+the dead heals.
 
 | | |
 |---|---|
 | ![Guanajuato from above: coloured houses around a plaza, with papel picado in the streets](docs/images/guanajuato_above.jpg) | ![The skeleton running down a Guanajuato street under papel picado](docs/images/guanajuato_street.jpg) |
 | Guanajuato, in the late afternoon | Coins, hearts, and a street of colour |
 | ![Oaxaca at night, with coins on the cobbles and lit windows](docs/images/oaxaca_street.jpg) | ![The marigold arch open in Oaxaca, with candles along the path](docs/images/oaxaca_arch.jpg) |
-| Oaxaca, on the night of the dead | Enough coins open the arch of marigolds |
+| Oaxaca, on the night of the dead | Finish the mission to open the arch |
 | ![Ciudad de México at sunset, with the skeleton on a street of candles](docs/images/mexico_street.jpg) | ![The plaza of Ciudad de México at sunset, volcanoes behind the marigold arch](docs/images/mexico_plaza.jpg) |
-| Ciudad de México, at sunset | The last plaza, under the volcanoes |
+| Ciudad de México, at sunset | The plaza, under the volcanoes |
 
 | | |
 |---|---|
@@ -33,7 +36,7 @@ that are open. Bread of the dead heals.
 
 ## The skeleton
 
-The hero is a handful of stiff bones. A few angles make the dance, the run, the jump and the swing of the guitar.
+The hero is a handful of stiff bones, with ivory, cloth, leather and felt painted in code. A few angles make the dance, the run, the jump and the swing of the guitar.
 
 | | |
 |---|---|
@@ -58,10 +61,12 @@ web server.
 |---|---|---|---|
 | Move | WASD or arrows | left stick | left half of the screen |
 | Look | mouse, or Q and E | right stick | right half |
-| Run | Shift | right trigger or shoulder | push further |
+| Run | Right click or Shift | right trigger or shoulder | push further |
 | Jump, and again in the air | Space | A | Jump |
 | Swing the guitar | click, J or F | X or B | Hit |
-| Pause, sound | P or Escape, M | Start | |
+| Choose a skeleton | A and D on the title | | tap the sides |
+| Map | Tab | | tap the small map |
+| Pause, sound | P or Escape, M; Left and Right set the volume | Start | |
 
 You can also jump on enemies, and bat prickly pears away with the guitar. A bull that runs into a wall is dizzy
 for a while.
@@ -82,8 +87,11 @@ zig build test -Doptimize=ReleaseSafe            # plays every city too, without
 zig build shots -Doptimize=ReleaseFast -- oaxaca # draws scenes into shots/ on the CPU; all without a name
 ```
 
-The pictures above come from that CPU renderer. `dance`, `run`, `jump` and `strike` write numbered frames.
-
 In the browser's console, `calaca.exports.calaca_visit(1, true)` goes to the second city and opens its arch.
 
 The font is [Lilita One](assets/LilitaOne-OFL.txt) by Juan Montoreano, under the SIL Open Font License.
+
+## License
+
+Calaca Quest is copyright 2026 David Barrat and licensed under the [GNU General Public License v3.0](LICENSE).
+The font stays under the SIL Open Font License. [zenity](https://github.com/dbrrt/zenity) is Apache-2.0.

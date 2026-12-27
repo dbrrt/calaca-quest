@@ -42,6 +42,15 @@ pub const Controls = struct {
     confirm: bool = false,
     pause: bool = false,
     mute: bool = false,
+    map: bool = false,
+    /// -1 or 1 to choose another character on the title.
+    cycle: i8 = 0,
+    /// How far to move the volume while paused, from keys.
+    volume_nudge: f32 = 0,
+    click: bool = false,
+    pointer: ?[2]f32 = null,
+    screen: [2]f32 = .{ 1280, 720 },
+    scale: f32 = 1,
 };
 
 pub const Phase = enum { title, playing, paused, leaving, won };
@@ -98,6 +107,19 @@ pub const Foe = struct {
 };
 
 pub const Coin = struct { position: Vec3, velocity: Vec3 = .zero, floor: ?f32 = null, taken: bool = false };
+
+const Folk = struct {
+    kind: calaca.Kind,
+    body: physics.Character,
+    position: Vec3,
+    before: Vec3,
+    home: Vec3,
+    aim: Vec3,
+    facing: f32 = 0,
+    phase: f32 = 0,
+    timer: f32 = 0,
+    pose: calaca.Pose = .{},
+};
 const Tuna = struct { position: Vec3, velocity: Vec3, age: f32 = 0 };
 const Bit = struct { position: Vec3, velocity: Vec3, color: Vec3, size: f32, age: f32 = 0, life: f32, floor: f32, spin: f32 };
 
@@ -110,7 +132,10 @@ parts: foes_mod.Meshes,
 /// Of the city.
 surfaces: std.EnumArray(City.Surface, Material),
 plain: Material = .{},
-bone: Material = .{ .shading = .physical, .roughness = 0.5 },
+bone: Material = .{ .shading = .physical, .roughness = 0.48 },
+cloth: Material = .{ .shading = .physical, .roughness = 0.78 },
+leather: Material = .{ .shading = .physical, .roughness = 0.42 },
+felt: Material = .{ .shading = .physical, .roughness = 0.7 },
 gold: Material = .{ .shading = .physical, .roughness = 0.3, .metallic = 0.35, .emissive = .init(0.28, 0.17, 0.02) },
 glow: Material = .{ .shading = .unlit },
 paper: Material,
@@ -120,6 +145,7 @@ cube: zenity.Mesh = zenity.meshes.cube,
 flag: zenity.Mesh = zenity.meshes.quad,
 coin: zenity.Mesh,
 bread: zenity.Mesh,
+shovel: zenity.Mesh,
 disc: zenity.Mesh,
 column: zenity.Mesh,
 
@@ -132,6 +158,7 @@ wanted: ?usize = null,
 phase: Phase = .title,
 player: Player,
 foes: std.ArrayList(Foe) = .empty,
+folk: std.ArrayList(Folk) = .empty,
 coins: std.ArrayList(Coin) = .empty,
 treats: std.ArrayList(Coin) = .empty,
 tunas: std.ArrayList(Tuna) = .empty,
@@ -141,6 +168,11 @@ purse: u32 = 0,
 total_coins: u32 = 0,
 foes_beaten: u32 = 0,
 arch_open: bool = false,
+bull_beaten: bool = false,
+church_visited: bool = false,
+shovel_found: bool = false,
+show_map: bool = false,
+character: calaca.Kind = .charro,
 /// Seconds since then.
 arch_age: f32 = 0,
 /// Seconds of play, since the city was entered, and since the last change of `phase`.
@@ -165,6 +197,7 @@ camera: zenity.Camera = .{ .position = .init(0, 2, 5) },
 prng: std.Random.DefaultPrng = .init(7),
 music: ?zenity.Mixer.Id = null,
 muted: bool = false,
+volume: f32 = 1,
 touch: bool = false,
 mixer: ?*zenity.Mixer = null,
 
@@ -185,6 +218,7 @@ pub fn init(g: *Game, gpa: Allocator, first: usize) !void {
         .paper = .{ .double_sided = true, .alpha = .{ .cutout = 0.5 }, .color_texture = undefined },
         .coin = try coinMesh(gpa),
         .bread = try breadMesh(gpa),
+        .shovel = try shovelMesh(gpa),
         .disc = try zenity.shapes.cylinder(gpa, .{ .top_radius = 1, .bottom_radius = 1, .height = 0.02, .segments = 7 }),
         .column = try zenity.shapes.cylinder(gpa, .{ .top_radius = 1, .bottom_radius = 1, .height = 1, .segments = 20, .caps = false }),
         .world = undefined,
@@ -196,6 +230,18 @@ pub fn init(g: *Game, gpa: Allocator, first: usize) !void {
         g.surfaces.getPtr(name).color_texture = g.textures.getPtr(name);
     }
     g.surfaces.getPtr(.glow).shading = .unlit;
+    g.bone.color_texture = g.textures.getPtr(.bone);
+    g.bone.normal_texture = g.textures.getPtr(.bone_n);
+    g.bone.normal_scale = 1.1;
+    g.cloth.color_texture = g.textures.getPtr(.cloth);
+    g.cloth.normal_texture = g.textures.getPtr(.cloth_n);
+    g.cloth.normal_scale = 1.2;
+    g.leather.color_texture = g.textures.getPtr(.leather);
+    g.leather.normal_texture = g.textures.getPtr(.leather_n);
+    g.leather.normal_scale = 1.3;
+    g.felt.color_texture = g.textures.getPtr(.felt);
+    g.felt.normal_texture = g.textures.getPtr(.felt_n);
+    g.felt.normal_scale = 1;
     try g.build(first);
 }
 
@@ -203,7 +249,7 @@ pub fn init(g: *Game, gpa: Allocator, first: usize) !void {
 pub fn meshes(g: *Game, out: *std.ArrayList(*const zenity.Mesh)) !void {
     for (std.enums.values(calaca.Part)) |p| try out.append(g.gpa, g.bones.getPtr(p));
     for (std.enums.values(foes_mod.Part)) |p| try out.append(g.gpa, g.parts.getPtr(p));
-    try out.appendSlice(g.gpa, &.{ &g.cube, &g.flag, &g.coin, &g.bread, &g.disc, &g.column });
+    try out.appendSlice(g.gpa, &.{ &g.cube, &g.flag, &g.coin, &g.bread, &g.shovel, &g.disc, &g.column });
 }
 
 /// Leaves this city for another.
@@ -222,6 +268,10 @@ fn build(g: *Game, index: usize) !void {
     g.city_time = 0;
     g.purse = 0;
     g.arch_open = false;
+    g.bull_beaten = false;
+    g.church_visited = false;
+    g.shovel_found = false;
+    g.show_map = false;
     for ([_]*std.ArrayList(Coin){ &g.coins, &g.treats }, [_][]const Vec3{ g.city.coins, g.city.treats }) |list, places| {
         list.clearRetainingCapacity();
         for (places) |p| try list.append(g.gpa, .{ .position = p });
@@ -229,6 +279,7 @@ fn build(g: *Game, index: usize) !void {
     g.tunas.clearRetainingCapacity();
     g.bits.clearRetainingCapacity();
     g.foes.clearRetainingCapacity();
+    g.folk.clearRetainingCapacity();
     g.player = .{
         .body = try .init(&g.world, .{ .feet = g.city.start, .radius = 0.3, .height = 1.7, .layers = 2, .touches = wall_layer }),
         .before = undefined,
@@ -244,6 +295,7 @@ fn build(g: *Game, index: usize) !void {
         } else f.body = try .init(&g.world, .{ .feet = s.position, .radius = t.radius, .height = @max(t.height, 2.05 * t.radius), .layers = 4, .touches = wall_layer });
         try g.foes.append(g.gpa, f);
     }
+    try g.spawnFolk();
     // Looks towards the arch at first.
     const d = g.city.arch.sub(g.city.start);
     g.yaw = headingOf(d);
@@ -288,22 +340,34 @@ pub fn update(g: *Game, passed: f32, c: Controls, mixer: ?*zenity.Mixer) !void {
     g.phase_time += seconds;
     if (mixer) |m| {
         if (c.mute) g.muted = !g.muted;
-        m.volume = if (g.muted) 0 else 1;
+        m.volume = if (g.muted) 0 else g.volume;
         if (g.music == null and g.phase != .title) {
             g.music = m.play(g.sounds.getPtr(.music), .{ .volume = 0.3, .loop = true });
         }
         if (g.music) |id| if (m.get(id)) |o| {
             o.volume = if (g.phase == .paused) 0.08 else 0.3;
-            o.speed = ([_]f32{ 1, 0.89, 1.06 })[g.city_index % 3];
+            o.speed = 0.9 + 0.04 * @as(f32, @floatFromInt(g.city_index));
         };
         m.listener = .{ .position = g.eye_target, .forward = g.camera.target.sub(g.camera.position).normalize() };
     }
     switch (g.phase) {
-        .title => if (c.confirm) {
-            g.setPhase(.playing);
-            g.city_time = 0;
+        .title => {
+            if (c.cycle != 0) g.character = cycleKind(g.character, c.cycle);
+            if (c.confirm) {
+                g.setPhase(.playing);
+                g.city_time = 0;
+            }
         },
-        .paused => if (c.confirm or c.pause) g.setPhase(.playing),
+        .paused => {
+            if (c.volume_nudge != 0) g.volume = std.math.clamp(g.volume + c.volume_nudge * 0.03, 0, 1);
+            if (c.click) if (c.pointer) |p| {
+                if (hud.volumeAt(c.screen[0], c.screen[1], c.scale, p)) |v| {
+                    g.volume = v;
+                    g.muted = false;
+                } else if (hud.resumeAt(c.screen[0], c.screen[1], c.scale, p)) g.setPhase(.playing);
+            };
+            if (c.confirm or c.pause) g.setPhase(.playing);
+        },
         .won => if (c.confirm and g.phase_time > 1.5) {
             g.clock = 0;
             g.total_coins = 0;
@@ -318,6 +382,7 @@ pub fn update(g: *Game, passed: f32, c: Controls, mixer: ?*zenity.Mixer) !void {
             } else g.setPhase(.won);
         },
         .playing => {
+            if (c.map) g.show_map = !g.show_map;
             if (c.pause) return g.setPhase(.paused);
             g.yaw -= c.look[0];
             g.pitch = std.math.clamp(g.pitch + c.look[1], -1.25, 0.6);
@@ -345,6 +410,7 @@ pub fn update(g: *Game, passed: f32, c: Controls, mixer: ?*zenity.Mixer) !void {
 fn tick(g: *Game, c: Controls) !void {
     g.city_time += step;
     try g.movePlayer(c);
+    try g.moveFolk();
     try g.moveFoes();
     try g.moveTunas();
     g.moveBits();
@@ -358,7 +424,13 @@ fn tick(g: *Game, c: Controls) !void {
         d.open = std.math.clamp(d.open + (if (near) @as(f32, 3.5) else -2.5) * step, 0, 1);
     }
     if (g.arch_open) g.arch_age += step;
-    if (!g.arch_open and g.purse >= g.theme().goal) {
+    if (g.theme().visit_church and feet.distance(g.city.church_at) < 5.5 and feet.y < 2.2) g.church_visited = true;
+    if (!g.shovel_found and g.player.dead == null and feet.distance(g.city.shovel) < 1.3) {
+        g.shovel_found = true;
+        g.play(.heal, 0.7, null);
+        try g.burst(g.city.shovel, 12, &.{ hex(0xd8dde6), hex(0xffd24a) }, 2.2, g.city.shovel.y - 0.8);
+    }
+    if (!g.arch_open and g.missionDone()) {
         g.arch_open = true;
         g.arch_age = 0;
         g.play(.open, 1, null);
@@ -398,7 +470,8 @@ fn movePlayer(g: *Game, c: Controls) !void {
     var wish = ahead(g.yaw).scale(c.move[1]).add(ahead(g.yaw - std.math.pi / 2.0).scale(c.move[0]));
     const length = wish.length();
     if (length > 1) wish = wish.scale(1 / length);
-    wish = wish.scale(if (c.run) 7.6 else 4.6);
+    const pace = calaca.look(g.character);
+    wish = wish.scale(if (c.run) pace.run else pace.walk);
     if (p.strike != null and grounded) wish = wish.scale(0.55);
     if (p.stagger > 0) wish = p.velocity.scale(0.94);
     const change = wish.sub(p.velocity);
@@ -716,6 +789,7 @@ fn moveFoes(g: *Game) !void {
             }
             g.play(.burst, 1, f.position);
             g.foes_beaten += 1;
+            if (f.kind == .bull) g.bull_beaten = true;
             if (f.body) |b| b.deinit(&g.world);
             _ = g.foes.orderedRemove(i);
             continue;
@@ -818,6 +892,7 @@ pub fn draw(g: *Game, width: u32, height: u32, scale: f32) !zenity.Scene {
     for (g.city.pieces) |*q| try list.append(gpa, .{ .mesh = &q.mesh, .material = g.surfaces.getPtr(q.surface), .color = if (q.surface == .glow) .splat(1.7) else .one });
     try g.lights.appendSlice(gpa, g.city.lights);
     try g.drawHero();
+    for (g.folk.items) |*folk| try g.drawFolk(folk);
     for (g.foes.items) |*f| try g.drawFoe(f);
 
     const view = g.camera.position;
@@ -833,6 +908,14 @@ pub fn draw(g: *Game, width: u32, height: u32, scale: f32) !zenity.Scene {
         if (c.taken) continue;
         try list.append(gpa, .{ .mesh = &g.bread, .material = &g.plain, .transform = .{ .translation = c.position.add(.init(0, 0.05 * @sin(g.time * 2), 0)), .rotation = geo.rotY(g.time) } });
     }
+    if (!g.shovel_found) try list.append(gpa, .{
+        .mesh = &g.shovel,
+        .material = &g.gold,
+        .transform = .{
+            .translation = g.city.shovel.add(.init(0, 0.06 * @sin(g.time * 2.2), 0)),
+            .rotation = geo.rotY(g.time * 0.8).mul(geo.rotZ(0.4)),
+        },
+    });
     for (g.tunas.items) |t| try list.append(gpa, .{ .mesh = g.parts.getPtr(.tuna), .material = &g.plain, .transform = .{ .translation = t.position, .rotation = geo.rotX(t.age * 11) } });
     for (g.bits.items) |b| {
         const s = b.size * @min(1, (b.life - b.age) * 5);
@@ -874,26 +957,121 @@ pub fn draw(g: *Game, width: u32, height: u32, scale: f32) !zenity.Scene {
     };
 }
 
+fn cycleKind(kind: calaca.Kind, step_by: i8) calaca.Kind {
+    const n = std.enums.values(calaca.Kind).len;
+    const i = @as(isize, @intCast(@intFromEnum(kind))) + step_by;
+    return @enumFromInt(@as(u8, @intCast(@mod(i, @as(isize, @intCast(n))))));
+}
+
+pub fn missionDone(g: *const Game) bool {
+    const t = g.theme();
+    return g.purse >= t.goal and g.bull_beaten and (!t.visit_church or g.church_visited) and (!t.shovel or g.shovel_found);
+}
+
+fn spawnFolk(g: *Game) !void {
+    const kinds = [_]calaca.Kind{ .catrina, .ranchero, .nina, .charro, .catrina, .ranchero, .nina, .charro, .ranchero, .catrina };
+    var placed: usize = 0;
+    for (g.city.streets, 0..) |street, i| {
+        if (placed >= kinds.len) break;
+        if (i % 2 != 1) continue;
+        if (street.distance(g.city.start) < 8 or street.distance(g.city.arch) < 6) continue;
+        const kind = kinds[placed];
+        try g.folk.append(g.gpa, .{
+            .kind = kind,
+            .body = try .init(&g.world, .{ .feet = street, .radius = 0.28, .height = 1.65, .layers = 2, .touches = wall_layer }),
+            .position = street,
+            .before = street,
+            .home = street,
+            .aim = street,
+            .facing = g.prng.random().float(f32) * std.math.tau,
+        });
+        placed += 1;
+    }
+}
+
+fn moveFolk(g: *Game) !void {
+    const random = g.prng.random();
+    for (g.folk.items) |*folk| {
+        folk.before = folk.position;
+        folk.timer -= step;
+        if (folk.timer <= 0) {
+            const a = random.float(f32) * std.math.tau;
+            folk.aim = folk.home.add(.init(4 * @cos(a), 0, 4 * @sin(a)));
+            folk.timer = 2.2 + 2 * random.float(f32);
+        }
+        const d = folk.aim.sub(folk.position);
+        var walk: Vec3 = .zero;
+        if (d.length() > 0.5) {
+            walk = Vec3.init(d.x, 0, d.z).normalize().scale(1.5);
+            folk.facing = turnTowards(folk.facing, headingOf(walk), 0.12);
+        }
+        try g.walkBody(&folk.body, walk);
+        folk.position = folk.body.feet();
+        const moved = folk.position.sub(folk.before).length();
+        folk.phase += moved * 4.2;
+        const pose = if (moved > 0.01) calaca.stride(folk.phase, 0.15) else calaca.idle(g.time + folk.home.x);
+        folk.pose = folk.pose.mix(pose, 0.22);
+    }
+}
+
 fn drawHero(g: *Game) !void {
     const p = &g.player;
     // Flickers while nothing can hurt it.
     if (p.dead == null and p.safe > 0 and p.stagger == 0 and @mod(g.time, 0.16) < 0.06) return;
     // Out of the way of a camera that is very close.
     if (g.distance < 1.0 and g.phase == .playing) return;
-    const feet = g.heroFeet();
-    const root: Frame = .{ .p = feet, .q = geo.rotY(p.facing) };
-    const tint: Vec3 = if (p.stagger > 0) .init(1.8, 0.7, 0.7) else .one;
-    for (calaca.place(root, p.pose), 0..) |b, i| {
-        const f = if (p.dead) |t| calaca.scatter(b.frame, i, t, feet.y) else b.frame;
+    const tint: Vec3 = if (p.stagger > 0) .init(1.8, 0.7, 0.7) else calaca.look(g.character).tint;
+    try g.drawBones(g.heroFeet(), p.facing, p.pose, p.dead, g.character, true, tint);
+}
+
+fn drawFolk(g: *Game, folk: *const Folk) !void {
+    const at = folk.before.lerp(folk.position, g.alpha());
+    if (at.distance(g.camera.position) > 80) return;
+    try g.drawBones(at, folk.facing, folk.pose, null, folk.kind, false, calaca.look(folk.kind).tint);
+}
+
+fn skin(g: *Game, part: calaca.Part) *Material {
+    return switch (part) {
+        .hat, .catrina_hat, .ranchero_hat => &g.felt,
+        .foot => &g.leather,
+        .dress, .poncho, .bow => &g.cloth,
+        .guitar => g.surfaces.getPtr(.wood),
+        else => &g.bone,
+    };
+}
+
+fn drawBones(g: *Game, feet: Vec3, facing: f32, pose: calaca.Pose, dead: ?f32, kind: calaca.Kind, guitar: bool, tint: Vec3) !void {
+    const root: Frame = .{ .p = feet, .q = geo.rotY(facing) };
+    const placed = calaca.place(root, pose);
+    for (placed, 0..) |b, i| {
+        if (!guitar and b.part == .guitar) continue;
+        if (kind != .charro and b.part == .hat) continue;
+        const f = if (dead) |t| calaca.scatter(b.frame, i, t, feet.y) else b.frame;
         var transform = f.transform();
         if (b.mirrored) transform.scale.x = -1;
         const lit = b.part == .eyes;
         try g.instances.append(g.gpa, .{
             .mesh = g.bones.getPtr(b.part),
-            .material = if (lit) &g.glow else &g.bone,
+            .material = if (lit) &g.glow else g.skin(b.part),
             .color = if (lit) .init(4, 1.7, 0.3) else tint,
             .transform = transform,
         });
+    }
+    if (dead != null) return;
+    const head = placed[2].frame;
+    const hips = placed[0].frame;
+    const chest = placed[1].frame;
+    switch (kind) {
+        .charro => {},
+        .catrina => {
+            try g.instances.append(g.gpa, .{ .mesh = g.bones.getPtr(.catrina_hat), .material = &g.felt, .color = tint, .transform = head.at(.init(0, 0.32, 0.02)).transform() });
+            try g.instances.append(g.gpa, .{ .mesh = g.bones.getPtr(.dress), .material = &g.cloth, .color = tint, .transform = hips.transform() });
+        },
+        .ranchero => {
+            try g.instances.append(g.gpa, .{ .mesh = g.bones.getPtr(.ranchero_hat), .material = &g.felt, .color = tint, .transform = head.at(.init(0, 0.32, 0.02)).transform() });
+            try g.instances.append(g.gpa, .{ .mesh = g.bones.getPtr(.poncho), .material = &g.cloth, .color = tint, .transform = chest.transform() });
+        },
+        .nina => try g.instances.append(g.gpa, .{ .mesh = g.bones.getPtr(.bow), .material = &g.cloth, .color = tint, .transform = head.transform() }),
     }
 }
 
@@ -1010,6 +1188,17 @@ fn coinMesh(gpa: Allocator) !zenity.Mesh {
         try b.box(.{}, .init(0, -0.09, z), .init(0.06, 0.045, 0.014), pale);
         for ([_]f32{ -1, 1 }) |x| try b.take(.{}, try zenity.shapes.sphere(gpa, .{ .radius = 1, .segments = 10, .rings = 6 }), .init(x * 0.05, 0.025, s * 0.042), .init(0.03, 0.035, 0.008), hex(0x6b3a08));
     }
+    return b.finish();
+}
+
+/// The mayor's precious shovel: a gold blade on a dark handle.
+fn shovelMesh(gpa: Allocator) !zenity.Mesh {
+    var b: geo.Builder = .{ .gpa = gpa };
+    const wood = hex(0x5a3820);
+    try b.take(.{}, try zenity.shapes.cylinder(gpa, .{ .top_radius = 0.025, .bottom_radius = 0.025, .height = 0.72, .segments = 8 }), .init(0, 0.36, 0), .one, wood);
+    try b.take(.{}, try zenity.shapes.torus(gpa, .{ .radius = 0.07, .tube_radius = 0.016, .segments = 12, .tube_segments = 6 }), .init(0, 0.74, 0), .one, wood);
+    try b.box(.{}, .init(0, 0.08, 0), .init(0.11, 0.14, 0.02), hex(0xe8eef4));
+    try b.box(.{}, .init(0, -0.04, 0), .init(0.13, 0.05, 0.018), hex(0xffd24a));
     return b.finish();
 }
 
@@ -1131,6 +1320,8 @@ test "a guitar breaks piñatas, coins open the arch, and the arch leads on" {
     try testing.expectEqual(before - 1, g.foes.items.len);
     g.foes.clearRetainingCapacity();
     g.purse = g.theme().goal;
+    g.bull_beaten = true;
+    g.shovel_found = true;
     for (0..10) |_| try g.update(step, .{}, null);
     try testing.expect(g.arch_open);
     g.player.body.position = g.city.arch.add(.init(0, 0.9, 0));
@@ -1192,4 +1383,63 @@ test "hitting every key for minutes breaks nothing in the second city" {
 }
 test "hitting every key for minutes breaks nothing in the third city" {
     try hitEveryKey(2);
+}
+test "hitting every key for minutes breaks nothing in the fourth city" {
+    try hitEveryKey(3);
+}
+test "hitting every key for minutes breaks nothing in the fifth city" {
+    try hitEveryKey(4);
+}
+
+test "the title chooses a skeleton, and pause sets the sound" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const g = try arena.allocator().create(Game);
+    try g.init(arena.allocator(), 0);
+    try testing.expectEqual(calaca.Kind.charro, g.character);
+    try g.update(step, .{ .cycle = 1 }, null);
+    try testing.expectEqual(calaca.Kind.catrina, g.character);
+    try g.update(step, .{ .confirm = true }, null);
+    try g.update(step, .{ .pause = true }, null);
+    try testing.expectEqual(Phase.paused, g.phase);
+    try g.update(step, .{ .volume_nudge = -1 }, null);
+    try testing.expect(g.volume < 1);
+    const bar = hud.volumeBar(1280, 720, 1);
+    try g.update(step, .{ .click = true, .pointer = .{ bar[0] + bar[2], bar[1] + 4 }, .screen = .{ 1280, 720 } }, null);
+    try testing.expectApproxEqAbs(1, g.volume, 0.02);
+    try testing.expectEqual(Phase.paused, g.phase);
+    try g.update(step, .{ .pause = true }, null);
+    try testing.expectEqual(Phase.playing, g.phase);
+}
+
+test "the arch waits for the whole mission" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const g = try started(&arena, 1);
+    g.foes.clearRetainingCapacity();
+    g.purse = g.theme().goal;
+    for (0..10) |_| try g.update(step, .{}, null);
+    try testing.expect(!g.arch_open);
+    g.bull_beaten = true;
+    g.player.body.position = g.city.church_at.add(.init(0, 0.9, 0));
+    for (0..10) |_| try g.update(step, .{}, null);
+    try testing.expect(g.church_visited);
+    try testing.expect(!g.arch_open);
+    g.player.body.position = g.city.shovel.add(.init(0, 0.9, 0));
+    for (0..10) |_| try g.update(step, .{}, null);
+    try testing.expect(g.shovel_found);
+    try testing.expect(g.arch_open);
+}
+
+test "tab opens the city map" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const g = try started(&arena, 0);
+    try testing.expect(!g.show_map);
+    try g.update(step, .{ .map = true }, null);
+    try testing.expect(g.show_map);
+    try g.update(step, .{ .map = true }, null);
+    try testing.expect(!g.show_map);
+    const scene = try g.draw(1280, 720, 1);
+    try testing.expect(scene.overlay.len > 0);
 }

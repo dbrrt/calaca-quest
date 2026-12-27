@@ -7,7 +7,14 @@ const Texture = zenity.Texture;
 
 const size = 256;
 
-pub const Name = enum { plaster, cobble, paver, roof, wood, stone, talavera, papel, heart };
+pub const Name = enum { plaster, cobble, paver, roof, wood, stone, talavera, papel, heart, bone, cloth, leather, felt, bone_n, cloth_n, leather_n, felt_n };
+
+fn isNormal(name: Name) bool {
+    return switch (name) {
+        .bone_n, .cloth_n, .leather_n, .felt_n => true,
+        else => false,
+    };
+}
 
 pub const Set = std.EnumArray(Name, Texture);
 
@@ -19,10 +26,14 @@ pub fn make(gpa: Allocator) !Set {
         for (pixels, 0..) |*p, i| {
             const u = (@as(f32, @floatFromInt(i % size)) + 0.5) / size;
             const v = (@as(f32, @floatFromInt(i / size)) + 0.5) / size;
-            const c: [4]f32 = @field(@This(), @tagName(name))(u, v);
+            const c: [4]f32 = switch (name) {
+                .bone_n, .cloth_n, .leather_n, .felt_n => normalOf(name, u, v),
+                else => @field(@This(), @tagName(name))(u, v),
+            };
             for (p, c) |*to, from| to.* = @intFromFloat(@round(std.math.clamp(from, 0, 1) * 255));
         }
-        const plain: Texture = .{ .width = size, .height = size, .pixels = pixels };
+        var plain: Texture = .{ .width = size, .height = size, .pixels = pixels };
+        if (isNormal(name)) plain.encoding = .linear;
         out.set(name, try plain.withMipmaps(gpa));
     }
     return out;
@@ -193,6 +204,60 @@ fn papel(u: f32, v: f32) [4]f32 {
     if (x > 0.41 and x < 0.45 and @mod(v, 0.1) < 0.055 and v < 0.84) return hole;
     if (v > 0.03 and v < 0.07 and @mod(u, 0.1) < 0.055) return hole;
     return .{ 1, 1, 1, 1 };
+}
+
+fn heightOf(name: Name, u: f32, v: f32) f32 {
+    return switch (name) {
+        .bone_n => bone(u, v)[0],
+        .cloth_n => cloth(u, v)[0],
+        .leather_n => leather(u, v)[0],
+        .felt_n => felt(u, v)[0],
+        else => 0.5,
+    };
+}
+
+fn normalOf(name: Name, u: f32, v: f32) [4]f32 {
+    const e = 1.0 / @as(f32, size);
+    const dx = heightOf(name, u + e, v) - heightOf(name, u - e, v);
+    const dy = heightOf(name, u, v + e) - heightOf(name, u, v - e);
+    const n = .{ -dx * 6, -dy * 6, 1 };
+    const len = @sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    return .{ n[0] / len * 0.5 + 0.5, n[1] / len * 0.5 + 0.5, n[2] / len * 0.5 + 0.5, 1 };
+}
+
+/// Ivory with pores, hairline cracks, and a warm stain in the hollows.
+fn bone(u: f32, v: f32) [4]f32 {
+    const pores = clouds(u * 1.4, v * 1.4, 51);
+    const crack = @abs(noise(u * 18, v * 18, 18, 52) - 0.5);
+    const line = step(0.02, 0.0, crack);
+    const shade = 0.7 + 0.28 * pores - 0.32 * line - 0.12 * noise(u * 48, v * 48, 48, 53);
+    return .{ shade, shade * 0.95, shade * 0.82, 1 };
+}
+
+/// Woven cloth with a diamond embroidery, for dresses, ponchos and bows.
+fn cloth(u: f32, v: f32) [4]f32 {
+    const weave = 0.5 + 0.5 * @sin(u * std.math.tau * 28) * @sin(v * std.math.tau * 28);
+    const x = u * 6 - @floor(u * 6) - 0.5;
+    const y = v * 6 - @floor(v * 6) - 0.5;
+    const diamond = step(0.22, 0.08, @abs(x) + @abs(y));
+    const stitch = step(0.04, 0.0, @abs(@abs(x) + @abs(y) - 0.28));
+    const shade = 0.58 + 0.28 * weave + 0.22 * diamond + 0.16 * stitch;
+    return .{ shade, shade * 0.9, shade * 0.84, 1 };
+}
+
+/// Boot leather with grain and scuffs.
+fn leather(u: f32, v: f32) [4]f32 {
+    const grain = clouds(u * 2.2, v * 0.7, 61);
+    const crease = @abs(@sin((v * 9 + noise(u * 8, v * 3, 8, 62)) * std.math.pi));
+    const shade = 0.42 + 0.4 * grain + 0.18 * crease;
+    return .{ shade, shade * 0.74, shade * 0.52, 1 };
+}
+
+/// Hat felt, soft and a little mottled.
+fn felt(u: f32, v: f32) [4]f32 {
+    const nap = clouds(u * 3, v * 3, 71);
+    const shade = 0.5 + 0.38 * nap + 0.12 * noise(u * 40, v * 40, 40, 72);
+    return .{ shade, shade * 0.92, shade * 0.86, 1 };
 }
 
 fn heart(u: f32, v: f32) [4]f32 {

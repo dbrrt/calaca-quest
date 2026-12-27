@@ -11,6 +11,25 @@ const Renderer = zenity.web.Renderer;
 comptime {
     zenity.web.exportApp(App);
     @export(&visit, .{ .name = "calaca_visit" });
+    @export(&warp, .{ .name = "calaca_warp" });
+    @export(&look, .{ .name = "calaca_look" });
+    @export(&skipHud, .{ .name = "calaca_skip_hud" });
+    @export(&jump, .{ .name = "calaca_jump" });
+    @export(&strike, .{ .name = "calaca_strike" });
+    @export(&die, .{ .name = "calaca_die" });
+    @export(&playerX, .{ .name = "calaca_x" });
+    @export(&playerY, .{ .name = "calaca_y" });
+    @export(&playerZ, .{ .name = "calaca_z" });
+    @export(&playerYaw, .{ .name = "calaca_yaw" });
+    @export(&foeCount, .{ .name = "calaca_foe_count" });
+    @export(&foeKind, .{ .name = "calaca_foe_kind" });
+    @export(&foeX, .{ .name = "calaca_foe_x" });
+    @export(&foeZ, .{ .name = "calaca_foe_z" });
+    @export(&cityTime, .{ .name = "calaca_city_time" });
+    @export(&playerFacing, .{ .name = "calaca_facing" });
+    @export(&freezeCamera, .{ .name = "calaca_camera" });
+    @export(&unfreezeCamera, .{ .name = "calaca_unfreeze" });
+    @export(&setHideHud, .{ .name = "calaca_hide_hud" });
 }
 
 var running: ?*App = null;
@@ -23,6 +42,129 @@ fn visit(index: usize, open: bool) callconv(.c) void {
     app.game.wanted = index;
     app.game.phase = .playing;
     app.open_arch = open;
+}
+
+fn warp(x: f32, y: f32, z: f32, yaw: f32, pitch: f32) callconv(.c) void {
+    const app = running orelse return;
+    const g = &app.game;
+    g.player.body.deinit(&g.world);
+    g.player.body = zenity.physics.Character.init(&g.world, .{
+        .feet = .init(x, y, z),
+        .radius = 0.3,
+        .height = 1.7,
+        .layers = 2,
+        .touches = 1,
+    }) catch return;
+    g.player.before = g.player.body.feet();
+    g.player.facing = yaw;
+    g.player.dead = null;
+    g.player.health = Game.max_health;
+    g.player.safe = 0;
+    g.yaw = yaw;
+    g.pitch = pitch;
+    g.eye_target = g.player.before.add(.init(0, 1.4, 0));
+    g.distance = 6;
+}
+
+fn look(yaw: f32, pitch: f32) callconv(.c) void {
+    const app = running orelse return;
+    app.game.yaw = yaw;
+    app.game.pitch = pitch;
+}
+
+fn skipHud() callconv(.c) void {
+    const app = running orelse return;
+    app.game.city_time = 14;
+}
+
+fn jump() callconv(.c) void {
+    const app = running orelse return;
+    app.game.player.jump_wanted = 0.14;
+}
+
+fn strike() callconv(.c) void {
+    const app = running orelse return;
+    app.game.player.strike_wanted = 0.18;
+}
+
+fn die() callconv(.c) void {
+    const app = running orelse return;
+    app.game.player.health = 0;
+    app.game.player.dead = 0;
+    app.game.player.velocity = .zero;
+}
+
+fn playerX() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.player.body.feet().x;
+}
+
+fn playerY() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.player.body.feet().y;
+}
+
+fn playerZ() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.player.body.feet().z;
+}
+
+fn playerYaw() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.yaw;
+}
+
+fn foeCount() callconv(.c) u32 {
+    const app = running orelse return 0;
+    return @intCast(app.game.foes.items.len);
+}
+
+fn foeKind(i: u32) callconv(.c) u32 {
+    const app = running orelse return 0;
+    if (i >= app.game.foes.items.len) return 0;
+    return @intFromEnum(app.game.foes.items[i].kind);
+}
+
+fn foeX(i: u32) callconv(.c) f32 {
+    const app = running orelse return 0;
+    if (i >= app.game.foes.items.len) return 0;
+    return app.game.foes.items[i].position.x;
+}
+
+fn foeZ(i: u32) callconv(.c) f32 {
+    const app = running orelse return 0;
+    if (i >= app.game.foes.items.len) return 0;
+    return app.game.foes.items[i].position.z;
+}
+
+fn cityTime() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.city_time;
+}
+
+fn playerFacing() callconv(.c) f32 {
+    const app = running orelse return 0;
+    return app.game.player.facing;
+}
+
+var frozen_camera: ?zenity.Camera = null;
+var hide_hud = false;
+
+fn freezeCamera(px: f32, py: f32, pz: f32, tx: f32, ty: f32, tz: f32, fov: f32) callconv(.c) void {
+    frozen_camera = .{
+        .position = .init(px, py, pz),
+        .target = .init(tx, ty, tz),
+        .fov_y = fov,
+        .far = 700,
+    };
+}
+
+fn unfreezeCamera() callconv(.c) void {
+    frozen_camera = null;
+}
+
+fn setHideHud(on: bool) callconv(.c) void {
+    hide_hud = on;
 }
 
 const App = struct {
@@ -63,10 +205,18 @@ const App = struct {
             try renderer.removeEnvironment(&g.city.sky);
             try g.enter(index);
             try addCity(g, renderer);
-            if (app.open_arch) g.purse = g.theme().goal;
+            if (app.open_arch) {
+                g.purse = g.theme().goal;
+                g.bull_beaten = true;
+                g.church_visited = true;
+                g.shovel_found = true;
+            }
             app.open_arch = false;
         }
-        try renderer.render(try g.draw(f.width, f.height, f.scale), f);
+        if (frozen_camera) |camera| g.camera = camera;
+        var scene = try g.draw(f.width, f.height, f.scale);
+        if (hide_hud) scene.overlay = &.{};
+        try renderer.render(scene, f);
     }
 
     fn controls(app: *App, f: zenity.web.Frame, seconds: f32) Game.Controls {
@@ -79,13 +229,20 @@ const App = struct {
                 std.math.clamp(in.axis(.KeyS, .KeyW) + in.axis(.ArrowDown, .ArrowUp), -1, 1),
             },
             .look = .{ in.axis(.KeyQ, .KeyE) * turn, 0 },
-            .run = in.keys.contains(.ShiftLeft) or in.keys.contains(.ShiftRight),
+            .run = in.keys.contains(.ShiftLeft) or in.keys.contains(.ShiftRight) or in.buttons.contains(.right),
             .jump = pressed.contains(.Space),
             .jump_held = in.keys.contains(.Space),
             .attack = pressed.contains(.KeyJ) or pressed.contains(.KeyF) or in.buttons_pressed.contains(.left),
-            .confirm = pressed.contains(.Enter) or pressed.contains(.NumpadEnter) or in.buttons_pressed.contains(.left),
+            .confirm = pressed.contains(.Enter) or pressed.contains(.NumpadEnter) or (app.game.phase != .paused and in.buttons_pressed.contains(.left)),
             .pause = pressed.contains(.KeyP),
             .mute = pressed.contains(.KeyM),
+            .map = pressed.contains(.Tab),
+            .cycle = if (app.game.phase == .title and (pressed.contains(.KeyA) or pressed.contains(.ArrowLeft))) -1 else if (app.game.phase == .title and (pressed.contains(.KeyD) or pressed.contains(.ArrowRight))) 1 else 0,
+            .volume_nudge = if (app.game.phase == .paused) in.axis(.ArrowLeft, .ArrowRight) + in.axis(.KeyA, .KeyD) else 0,
+            .click = in.buttons_pressed.contains(.left),
+            .pointer = in.pointer,
+            .screen = .{ @floatFromInt(f.width), @floatFromInt(f.height) },
+            .scale = f.scale,
         };
         // Without a captured pointer, dragging turns the camera.
         if (in.pointer_captured or in.buttons.contains(.left) or in.buttons.contains(.right)) {
@@ -108,6 +265,10 @@ const App = struct {
             if (app.game.phase == .playing) c.pause = c.pause or pad.pressed.contains(.start);
         };
         app.fingers(f, &c);
+        if (!app.game.touch) {
+            const want = app.game.phase == .playing or app.game.phase == .leaving or app.game.phase == .title;
+            if (want != in.pointer_captured) zenity.web.capturePointer(want);
+        }
         return c;
     }
 
@@ -127,7 +288,13 @@ const App = struct {
             }
         }.on;
         for (touches) |t| {
-            c.confirm = c.confirm or t.began;
+            c.click = c.click or t.began;
+            c.pointer = t.position;
+            if (app.game.phase == .title and t.began) {
+                if (t.start[0] < w * 0.28) c.cycle = -1 else if (t.start[0] > w * 0.72) c.cycle = 1 else c.confirm = true;
+            } else if (app.game.phase == .playing and t.began and (app.game.show_map or hud.radarAt(w, h, f.scale, t.position))) {
+                c.map = true;
+            } else if (app.game.phase != .paused) c.confirm = c.confirm or t.began;
             if (on(t, hud.jump_button, w, h, f.scale)) {
                 c.jump = c.jump or t.began;
                 c.jump_held = c.jump_held or !t.ended;

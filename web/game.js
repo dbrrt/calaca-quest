@@ -39,6 +39,7 @@ try {
   app.onerror = show;
   message.textContent = "";
   canvas.focus();
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   // For a look inside from the console.
   globalThis.calaca = app;
   run(app);

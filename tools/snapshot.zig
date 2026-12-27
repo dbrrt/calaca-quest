@@ -13,6 +13,10 @@ const Shot = struct { name: []const u8, city: usize, play: *const fn (*Game) any
 
 const shots = [_]Shot{
     .{ .name = "title", .city = 0, .play = title },
+    .{ .name = "catrina", .city = 0, .play = catrina },
+    .{ .name = "paused", .city = 0, .play = paused },
+    .{ .name = "map", .city = 0, .play = cityMap },
+    .{ .name = "mayor", .city = 0, .play = mayor },
     .{ .name = "guanajuato", .city = 0, .play = run },
     .{ .name = "guanajuato_street", .city = 0, .play = street },
     .{ .name = "guanajuato_above", .city = 0, .play = rest, .camera = .{ .position = .init(-38, 34, 58), .target = .init(4, 0, -6), .far = 700 } },
@@ -29,7 +33,9 @@ const shots = [_]Shot{
     .{ .name = "mexico_street", .city = 2, .play = street },
     .{ .name = "mexico_plaza", .city = 2, .play = arch },
     .{ .name = "mexico_above", .city = 2, .play = rest, .camera = .{ .position = .init(20, 30, 70), .target = .init(0, 4, -20), .far = 700 } },
-    .{ .name = "won", .city = 2, .play = won },
+    .{ .name = "puebla", .city = 3, .play = run },
+    .{ .name = "taxco", .city = 4, .play = run },
+    .{ .name = "won", .city = 4, .play = won },
     .{ .name = "bones", .city = 0, .play = bones },
 };
 
@@ -130,6 +136,31 @@ fn title(g: *Game) !void {
     try go(g, 100, .{});
 }
 
+fn catrina(g: *Game) !void {
+    try g.update(Game.step, .{ .cycle = 1 }, null);
+    try go(g, 100, .{});
+}
+
+fn cityMap(g: *Game) !void {
+    try start(g);
+    try go(g, 20, .{});
+    try g.update(Game.step, .{ .map = true }, null);
+}
+
+fn mayor(g: *Game) !void {
+    try start(g);
+    g.foes.clearRetainingCapacity();
+    try put(g, g.city.mayor.add(.init(0, 0.2, 0)), 0);
+    try go(g, 10, .{});
+}
+
+fn paused(g: *Game) !void {
+    try start(g);
+    try go(g, 20, .{});
+    try g.update(Game.step, .{ .pause = true }, null);
+    try go(g, 5, .{});
+}
+
 fn run(g: *Game) !void {
     try start(g);
     try go(g, 105, .{ .move = .{ 0, 1 }, .run = true });
@@ -220,6 +251,9 @@ fn arch(g: *Game) !void {
     try start(g);
     g.foes.clearRetainingCapacity();
     g.purse = g.theme().goal;
+    g.bull_beaten = true;
+    g.church_visited = true;
+    g.shovel_found = true;
     try put(g, g.city.arch.add(.init(2, 0.1, 8)), 0.2);
     try go(g, 20, .{});
 }
@@ -229,6 +263,9 @@ fn won(g: *Game) !void {
     try start(g);
     g.foes.clearRetainingCapacity();
     g.purse = g.theme().goal;
+    g.bull_beaten = true;
+    g.church_visited = true;
+    g.shovel_found = true;
     try put(g, g.city.arch.add(.init(0, 0.1, 0)), 0);
     try go(g, 260, .{});
 }

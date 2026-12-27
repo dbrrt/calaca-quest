@@ -44,8 +44,15 @@ garlands: []const Garland,
 coins: []const Vec3,
 treats: []const Vec3,
 foes: []const Spawn,
+/// Open lots where townsfolk can walk.
+streets: []const Vec3,
 start: Vec3,
 arch: Vec3,
+/// The middle of the church, or the start if a map has none.
+church_at: Vec3,
+/// The mayor's house, and the shovel inside it.
+mayor: Vec3,
+shovel: Vec3,
 /// Half the size of the map.
 half: [2]f32,
 
@@ -63,6 +70,7 @@ const Make = struct {
     coins: std.ArrayList(Vec3) = .empty,
     treats: std.ArrayList(Vec3) = .empty,
     foes: std.ArrayList(Spawn) = .empty,
+    streets: std.ArrayList(Vec3) = .empty,
 
     fn box(m: *Make, s: Surface, f: Frame, center: Vec3, half: Vec3, color: Vec3) !void {
         try m.b.getPtr(s).box(f, center, half, color);
@@ -156,6 +164,11 @@ pub fn init(gpa: Allocator, w: *World, theme: *const cities.Theme, seed: u64) !C
     const half: [2]f32 = .{ columns * cell / 2, rows * cell / 2 };
     var start: Vec3 = .zero;
     var arch: Vec3 = .zero;
+    var church_at: Vec3 = .zero;
+    var has_church = false;
+    var mayor: Vec3 = .zero;
+    var shovel: Vec3 = .zero;
+    var has_mayor = false;
 
     const ground: Frame = .{};
     try m.box(.cobble, ground, .init(0, -0.5, 0), .init(half[0], 0.5, half[1]), hex(0xb9a894));
@@ -176,6 +189,7 @@ pub fn init(gpa: Allocator, w: *World, theme: *const cities.Theme, seed: u64) !C
         for (&around, sides) |*o, s| o.* = isOpen(at(map, x + s.x, z + s.z));
         if (isOpen(c)) {
             try street(&m, f, c, around);
+            if (c == '.' or c == 'P' or c == 'o') try m.streets.append(keep, middle);
             switch (c) {
                 '@' => start = middle,
                 'A' => {
@@ -199,6 +213,8 @@ pub fn init(gpa: Allocator, w: *World, theme: *const cities.Theme, seed: u64) !C
         }
         if (c == 'C') {
             f.p = middle.add(.init(cell / 2.0, 0, cell / 2.0));
+            church_at = f.p;
+            has_church = true;
             try church(&m, f);
         }
         if (c == 'C' or c == 'c') continue;
@@ -213,7 +229,13 @@ pub fn init(gpa: Allocator, w: *World, theme: *const cities.Theme, seed: u64) !C
             const d = f.q.rotate(.init(@floatFromInt(s.x), 0, @floatFromInt(s.z)));
             o.* = isOpen(at(map, x + @as(isize, @intFromFloat(@round(d.x))), z + @as(isize, @intFromFloat(@round(d.z)))));
         }
-        try house(&m, f, c, shown);
+        const mayor_house = c == 'H' and !has_mayor;
+        if (mayor_house) {
+            has_mayor = true;
+            mayor = middle;
+        }
+        try house(&m, f, c, shown, mayor_house);
+        if (mayor_house) shovel = f.point(.init(1.7, 1.05, -1.6));
     };
     m.b = &builders[builders.len - 1];
     try horizon(&m, half);
@@ -234,8 +256,12 @@ pub fn init(gpa: Allocator, w: *World, theme: *const cities.Theme, seed: u64) !C
         .coins = m.coins.items,
         .treats = m.treats.items,
         .foes = m.foes.items,
+        .streets = m.streets.items,
         .start = start,
         .arch = arch,
+        .church_at = if (has_church) church_at else start,
+        .mayor = if (has_mayor) mayor else start,
+        .shovel = if (has_mayor) shovel else start.add(.init(0, 1, 0)),
         .half = half,
     };
     out.arena = arena;
@@ -366,7 +392,7 @@ fn window(m: *Make, f: Frame, trim: Vec3, balcony: bool) !void {
 }
 
 /// `shown` tells which of its front, back, right and left face a street.
-fn house(m: *Make, f: Frame, c: u8, shown: [4]bool) !void {
+fn house(m: *Make, f: Frame, c: u8, shown: [4]bool, mayor: bool) !void {
     const h: f32 = cell / 2.0;
     const color = m.pick(m.theme.walls).scale(0.85 + 0.15 * m.random.float(f32));
     const trim = m.pick(m.theme.trims);
@@ -381,7 +407,7 @@ fn house(m: *Make, f: Frame, c: u8, shown: [4]bool) !void {
     const door_x: f32 = if (inside) 0 else (m.random.float(f32) - 0.5) * 1.2;
 
     if (inside) {
-        try interior(m, f, color);
+        try interior(m, f, color, mayor);
         if (floors > 1) try m.solid(.plaster, f, .init(0, (storey + top) / 2, 0), .init(h, (top - storey) / 2, h), color);
     } else {
         try m.solid(.plaster, f, .init(middle, top / 2, 0), .init(width, top / 2, h), color);
@@ -461,7 +487,7 @@ fn house(m: *Make, f: Frame, c: u8, shown: [4]bool) !void {
 }
 
 /// The ground floor of a house that can be entered, with a door in the middle of its front.
-fn interior(m: *Make, f: Frame, color: Vec3) !void {
+fn interior(m: *Make, f: Frame, color: Vec3, mayor: bool) !void {
     const h: f32 = cell / 2.0;
     const t: f32 = 0.15;
     const top = storey - 0.3;
@@ -481,7 +507,7 @@ fn interior(m: *Make, f: Frame, color: Vec3) !void {
         .hinge = f.at(.init(-door, 0.08, h - t)),
         .width = 2 * door,
         .height = door_top - 0.1,
-        .color = m.pick(&.{ hex(0x1f7a8c), hex(0x8c2f39), hex(0x2f6b3c), hex(0x7a4a22) }),
+        .color = if (mayor) hex(0xc9a227) else m.pick(&.{ hex(0x1f7a8c), hex(0x8c2f39), hex(0x2f6b3c), hex(0x7a4a22) }),
         .center = f.point(.init(0, 1, h)),
     });
 
@@ -491,7 +517,15 @@ fn interior(m: *Make, f: Frame, color: Vec3) !void {
     try m.ball(.glow, f, .init(0, top - 0.86, 0), .splat(0.1), hex(0xffd890));
     try m.light(f.point(.init(0, top - 1.0, 0)), .init(8, 5.4, 3), 8.5);
 
-    switch (m.random.uintLessThan(u32, 3)) {
+    if (mayor) {
+        try table(m, f.at(.init(1.7, 0, -1.6)));
+        try rug(m, f.at(.init(0, 0, 0.4)));
+        try m.box(.wood, f, .init(-2.4, 1.1, -h + 0.4), .init(1.1, 0.7, 0.06), hex(0xc9a227));
+        try m.box(.plain, f, .init(-2.4, 1.1, -h + 0.46), .init(0.85, 0.5, 0.03), hex(0x3a3550));
+        try m.coin(f, .init(-2.6, 0.9, 2.4));
+        try m.coin(f, .init(2.8, 0.9, 2.2));
+        try m.light(f.point(.init(1.7, 2.2, -1.6)), .init(4, 3.2, 1.2), 4);
+    } else switch (m.random.uintLessThan(u32, 3)) {
         0 => {
             try altar(m, f.at(.init(0, 0, -h + 0.9)));
             try bed(m, f.at(.init(-3, 0, -1.6)));

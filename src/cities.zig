@@ -20,9 +20,15 @@ pub const Horizon = enum { hills, mountains, metropolis };
 pub const Theme = struct {
     name: []const u8,
     greeting: []const u8,
+    /// What this city asks of the player.
+    mission: []const u8,
     map: []const []const u8,
     /// How many coins open the arch.
     goal: u32,
+    /// Later cities also ask for a visit to the church.
+    visit_church: bool = false,
+    /// The precious shovel in the mayor's house.
+    shovel: bool = true,
     horizon: Horizon,
 
     walls: []const Vec3,
@@ -52,11 +58,12 @@ pub const Theme = struct {
     lamps: f32,
 };
 
-pub const all = [_]Theme{ guanajuato, oaxaca, mexico };
+pub const all = [_]Theme{ guanajuato, oaxaca, mexico, puebla, taxco };
 
 const guanajuato: Theme = .{
     .name = "Guanajuato",
     .greeting = "A city of colours, in the late afternoon",
+    .mission = "Find the mayor's shovel, gather coins, and beat the bull",
     .map = &.{
         "#H#S#Cc#H#S##",
         "H.o..cc..B.o#",
@@ -97,6 +104,8 @@ const guanajuato: Theme = .{
 const oaxaca: Theme = .{
     .name = "Oaxaca",
     .greeting = "Noche de Muertos: follow the marigolds",
+    .mission = "The church, the mayor's shovel, coins, and the bull",
+    .visit_church = true,
     .map = &.{
         "##H#S##H##S##",
         "#o..B.o..N.oH",
@@ -139,6 +148,8 @@ const oaxaca: Theme = .{
 const mexico: Theme = .{
     .name = "Ciudad de México",
     .greeting = "Sunset over the Zócalo, between the volcanoes",
+    .mission = "Find the shovel, visit the church, then coins and the bull",
+    .visit_church = true,
     .map = &.{
         "#S#H##CcS#H#H##",
         "H.oB..cco..N.o#",
@@ -176,4 +187,88 @@ const mexico: Theme = .{
     .fog = 0.004,
     .exposure = 0.98,
     .lamps = 0.6,
+};
+
+const puebla: Theme = .{
+    .name = "Puebla",
+    .greeting = "Talavera blue, in the bright morning",
+    .mission = "Coins, the mayor's shovel, the church, and the bull",
+    .map = &.{
+        "#H#S#Cc#H#S##",
+        "H.o..cc..N.o#",
+        "#.H#PPPPP#H.H",
+        "#B##TPAPT##.#",
+        "H.o.PPKPG.oN#",
+        "#NSHTPPPT#S.#",
+        "#.##PPFPP##.H",
+        "H.oM..o..M.o#",
+        "#.H#S#.#H##.#",
+        "#B##H#.##S#.H",
+        "H..o..@..oB.#",
+        "##H##S#H##H##",
+    },
+    .goal = 48,
+    .visit_church = true,
+    .horizon = .hills,
+    .walls = &.{ hex(0xf2efe6), hex(0xd8e4ef), hex(0xf0d9a0), hex(0xc45c4a), hex(0x7aa0c4), hex(0xe8c9a0) },
+    .trims = &.{ hex(0x2f5f9a), hex(0xf7f1e4), hex(0xc9a227) },
+    .church = hex(0xf4efe4),
+    .dome = hex(0x2f6aa8),
+    .leaves = hex(0x3f7a3a),
+    .floors = 2,
+    .lit = 0.08,
+    .to_sun = .init(0.35, 0.78, 0.42),
+    .sun = .init(2.4, 2.3, 1.9),
+    .ambient = .init(0.55, 0.62, 0.78),
+    .ambient_ground = .init(0.42, 0.38, 0.28),
+    .zenith = .init(0.18, 0.48, 0.95),
+    .middle = .init(0.62, 0.78, 1.05),
+    .haze = hex(0xe8f0f6),
+    .stars = 0,
+    .clouds = 0.35,
+    .fog = 0.0028,
+    .exposure = 0.95,
+    .lamps = 0,
+};
+
+const taxco: Theme = .{
+    .name = "Taxco",
+    .greeting = "White houses on the hill, at dusk",
+    .mission = "The shovel in the mayor's house, then church, coins, and bull",
+    .map = &.{
+        "#H#S#Cc#H#S##",
+        "H.o..cc..B.o#",
+        "#.H#PPPPP#H.H",
+        "#N##TPAPT##.#",
+        "H.o.PPKPG.oB#",
+        "#BSHTPPPT#S.#",
+        "#.##PPFPP##.H",
+        "H.oM..o..M.N#",
+        "#.H#S#.#H##.#",
+        "#N##H#.##S#.H",
+        "H..o..@..oB.#",
+        "##H##S#H##H##",
+    },
+    .goal = 42,
+    .visit_church = true,
+    .horizon = .mountains,
+    .walls = &.{ hex(0xf4f0e8), hex(0xe8e0d4), hex(0xf7f4ee), hex(0xddd4c6), hex(0xefe6d8) },
+    .trims = &.{ hex(0xc45c4a), hex(0x2f5f6a), hex(0xc9a227) },
+    .church = hex(0xf7f2ea),
+    .dome = hex(0xc9a227),
+    .leaves = hex(0x3a6b38),
+    .floors = 2,
+    .lit = 0.55,
+    .to_sun = .init(-0.7, 0.28, 0.45),
+    .sun = .init(2.5, 1.2, 0.7),
+    .ambient = .init(0.38, 0.32, 0.48),
+    .ambient_ground = .init(0.3, 0.2, 0.18),
+    .zenith = hex(0x3a3a78),
+    .middle = .init(0.92, 0.42, 0.38),
+    .haze = hex(0xf0b090),
+    .stars = 0.2,
+    .clouds = 0.7,
+    .fog = 0.0045,
+    .exposure = 1.02,
+    .lamps = 0.7,
 };
